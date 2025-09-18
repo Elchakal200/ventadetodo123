@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Tienda - Admin local</title>
+  <style>
+    :root{--accent:#2b6cb0}
+    body{font-family:Inter,system-ui,Segoe UI,Arial;margin:0;padding:0;background:#f5f7fb;color:#102a43}
+    header{background:linear-gradient(90deg,rgba(43,108,176,.12),transparent);padding:18px 24px;display:flex;justify-content:space-between;align-items:center}
+    .container{max-width:1100px;margin:24px auto;padding:0 16px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+    .card{background:#fff;border-radius:12px;padding:12px;box-shadow:0 6px 18px rgba(16,42,67,.06)}
+    img{max-width:100%;height:150px;object-fit:cover;border-radius:8px}
+    .title{font-weight:600;margin:8px 0}
+    .price{color:var(--accent);font-weight:700}
+    .btn{display:inline-block;padding:8px 12px;border-radius:8px;border:none;cursor:pointer}
+    .btn-primary{background:var(--accent);color:#fff}
+    .btn-ghost{background:transparent;border:1px solid #e2e8f0}
+    .topbar{display:flex;gap:12px;align-items:center}
+    .cart-btn{position:relative}
+    .badge{position:absolute;top:-8px;right:-8px;background:#e53e3e;color:#fff;border-radius:999px;padding:2px 7px;font-size:12px}
+    form label{display:block;font-size:13px;margin-top:8px}
+    input,textarea,select{width:100%;padding:8px;border-radius:8px;border:1px solid #e6eef7;background:#fbfdff}
+    footer{padding:20px;text-align:center;color:#6b7280}
+    .admin-panel{display:none;margin-bottom:18px}
+    .flex{display:flex;gap:12px;align-items:center}
+    @media (max-width:520px){img{height:120px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div style="display:flex;align-items:center;gap:12px">
+      <strong>Tienda demo</strong>
+      <small style="color:#4a5568">(solo admin puede agregar productos)</small>
+    </div>
+    <div class="topbar container" style="max-width:none;justify-content:flex-end">
+      <div class="cart-btn">
+        <button id="openCart" class="btn btn-ghost">Ver carrito</button>
+        <span id="cartCount" class="badge" style="display:none">0</span>
+      </div>
+      <button id="adminToggle" class="btn btn-ghost">Ingresar como admin</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="adminPanel" class="admin-panel card">
+      <h3>Panel Admin (solo local)</h3>
+      <form id="productForm">
+        <label>Nombre del producto</label>
+        <input id="pName" required />
+        <label>Descripción</label>
+        <textarea id="pDesc" rows="3" required></textarea>
+        <label>Precio (ej: 199.99)</label>
+        <input id="pPrice" type="number" step="0.01" required />
+        <label>URL de la imagen</label>
+        <input id="pImage" type="url" placeholder="https://...jpg" required />
+        <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end">
+          <button type="submit" class="btn btn-primary">Agregar producto</button>
+          <button id="closeAdmin" type="button" class="btn btn-ghost">Cerrar panel</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h2>Productos</h2>
+        <div>
+          <button id="loadSample" class="btn btn-ghost">Cargar ejemplo</button>
+        </div>
+      </div>
+      <div id="products" class="grid"></div>
+    </section>
+
+    <section style="margin-top:20px">
+      <h2>Carrito</h2>
+      <div id="cart" class="card" style="display:none;padding:12px"></div>
+      <div style="margin-top:10px;display:flex;gap:8px">
+        <button id="sendWhatsapp" class="btn btn-primary" style="display:none">Enviar por WhatsApp</button>
+        <button id="clearCart" class="btn btn-ghost" style="display:none">Vaciar carrito</button>
+      </div>
+    </section>
+
+    <footer>
+      <small>Nota: este ejemplo usa almacenamiento local y una contraseña almacenada en el código. Para producción necesitas un servidor y autenticación real.</small>
+    </footer>
+  </main>
+
+  <script>
+    const adminPassword = 'cambio123';
+    const whatsappNumber = '5491123456789';
+
+    const productsEl = document.getElementById('products');
+    const cartEl = document.getElementById('cart');
+    const cartCountEl = document.getElementById('cartCount');
+    const openCartBtn = document.getElementById('openCart');
+    const adminToggle = document.getElementById('adminToggle');
+    const adminPanel = document.getElementById('adminPanel');
+    const productForm = document.getElementById('productForm');
+    const sendWhatsapp = document.getElementById('sendWhatsapp');
+    const clearCartBtn = document.getElementById('clearCart');
+    const loadSample = document.getElementById('loadSample');
+
+    const KEY_PRODUCTS = 'tienda_products_v1';
+    const KEY_CART = 'tienda_cart_v1';
+    const KEY_IS_ADMIN = 'tienda_is_admin_v1';
+
+    function saveProducts(list){ localStorage.setItem(KEY_PRODUCTS, JSON.stringify(list)); }
+    function loadProducts(){ return JSON.parse(localStorage.getItem(KEY_PRODUCTS) || '[]'); }
+    function saveCart(cart){ localStorage.setItem(KEY_CART, JSON.stringify(cart)); }
+    function loadCart(){ return JSON.parse(localStorage.getItem(KEY_CART) || '[]'); }
+    function setAdmin(flag){ localStorage.setItem(KEY_IS_ADMIN, flag ? '1' : '0'); renderAdminState(); }
+    function isAdmin(){ return localStorage.getItem(KEY_IS_ADMIN) === '1'; }
+
+    function renderProducts(){
+      const list = loadProducts();
+      productsEl.innerHTML = '';
+      if(!list.length){ productsEl.innerHTML = '<div class="card">No hay productos. Pide al administrador que agregue productos o pulsa <b>"Cargar ejemplo"</b>.</div>'; return; }
+      list.forEach((p, idx)=>{
+        const card = document.createElement('div'); card.className='card';
+        card.innerHTML = `
+          <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}">
+          <div class="title">${escapeHtml(p.name)}</div>
+          <div style="font-size:14px;color:#425161">${escapeHtml(p.desc)}</div>
+          <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
+            <div class="price">$ ${Number(p.price).toFixed(2)}</div>
+            <button class="btn btn-primary" data-idx="${idx}">Agregar</button>
+          </div>
+        `;
+        productsEl.appendChild(card);
+      });
+      productsEl.querySelectorAll('button[data-idx]').forEach(b=> b.addEventListener('click', ()=>{
+        const idx = Number(b.getAttribute('data-idx'));
+        addToCart(idx);
+      }));
+    }
+
+    function escapeHtml(s){ return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+    function addToCart(productIndex){
+      const products = loadProducts();
+      const p = products[productIndex];
+      if(!p) return alert('Producto no encontrado');
+      const cart = loadCart();
+      cart.push({ ...p });
+      saveCart(cart);
+      renderCart();
+    }
+
+    function renderCart(){
+      const cart = loadCart();
+      const count = cart.length;
+      if(count===0){ cartEl.style.display='none'; sendWhatsapp.style.display='none'; clearCartBtn.style.display='none'; cartCountEl.style.display='none'; cartEl.innerHTML=''; return; }
+      cartEl.style.display='block'; sendWhatsapp.style.display='inline-block'; clearCartBtn.style.display='inline-block'; cartCountEl.style.display='inline-block'; cartCountEl.textContent = count;
+      cartEl.innerHTML = '';
+      let total = 0;
+      cart.forEach((item, i)=>{
+        total += Number(item.price);
+        const div = document.createElement('div');
+        div.style.display='flex'; div.style.gap='12px'; div.style.alignItems='center'; div.style.marginBottom='8px';
+        div.innerHTML = `
+          <img src="${escapeHtml(item.image)}" style="width:70px;height:56px;object-fit:cover;border-radius:6px">
+          <div style="flex:1">
+            <div style="font-weight:600">${escapeHtml(item.name)}</div>
+            <div style="font-size:13px;color:#475569">${escapeHtml(item.desc)}</div>
+          </div>
+          <div style="text-align:right">
+            <div class="price">$ ${Number(item.price).toFixed(2)}</div>
+            <button data-i="${i}" class="btn btn-ghost" style="margin-top:6px">Eliminar</button>
+          </div>
+        `;
+        cartEl.appendChild(div);
+      });
+      const totalDiv = document.createElement('div');
+      totalDiv.style.marginTop='10px'; totalDiv.style.textAlign='right'; totalDiv.innerHTML=`<strong>Total: $ ${Number(total).toFixed(2)}</strong>`;
+      cartEl.appendChild(totalDiv);
+
+      cartEl.querySelectorAll('button[data-i]').forEach(b=> b.addEventListener('click', ()=>{
+        const i = Number(b.getAttribute('data-i'));
+        const cart = loadCart(); cart.splice(i,1); saveCart(cart); renderCart();
+      }));
+    }
+
+    function buildWhatsappMessage(){
+      const cart = loadCart();
+      if(!cart.length) return '';
+      let text = 'Nueva orden desde la web%0A%0A';
+      cart.forEach((c,i)=>{
+        text += `${i+1}. ${encodeURIComponent(c.name)} - $${Number(c.price).toFixed(2)}%0A`;
+        if(c.desc) text += `${encodeURIComponent(c.desc)}%0A`;
+      });
+      const total = cart.reduce((s,it)=>s+Number(it.price),0);
+      text += `%0ATotal: $${Number(total).toFixed(2)}`;
+      return text;
+    }
+
+    sendWhatsapp.addEventListener('click', ()=>{
+      const msg = buildWhatsappMessage();
+      if(!msg) return alert('El carrito está vacío');
+      const url = `https://wa.me/${whatsappNumber}?text=${msg}`;
+      window.open(url, '_blank');
+    });
+
+    clearCartBtn.addEventListener('click', ()=>{ if(confirm('Vaciar carrito?')){ saveCart([]); renderCart(); } });
+
+    openCartBtn.addEventListener('click', ()=>{
+      if(cartEl.style.display==='none' || cartEl.style.display===''){
+        renderCart(); cartEl.scrollIntoView({behavior:'smooth'});
+      } else { cartEl.style.display='none'; }
+    });
+
+    adminToggle.addEventListener('click', ()=>{
+      if(isAdmin()){
+        if(confirm('Cerrar sesión de admin?')){ setAdmin(false); }
+        return;
+      }
+      const pw = prompt('Ingrese contraseña de admin');
+      if(pw===adminPassword){ setAdmin(true); alert('Has ingresado como admin'); }
+      else alert('Contraseña incorrecta');
+    });
+
+    function renderAdminState(){
+      if(isAdmin()){
+        adminPanel.style.display='block';
+        adminToggle.textContent='Cerrar admin';
+      } else { adminPanel.style.display='none'; adminToggle.textContent='Ingresar como admin'; }
+    }
+
+    productForm.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      if(!isAdmin()) return alert('No estás autorizado');
+      const p = { name: document.getElementById('pName').value.trim(), desc: document.getElementById('pDesc').value.trim(), price: Number(document.getElementById('pPrice').value), image: document.getElementById('pImage').value.trim() };
+      const list = loadProducts(); list.push(p); saveProducts(list); productForm.reset(); renderProducts();
+    });
+
+    document.getElementById('closeAdmin').addEventListener('click', ()=> setAdmin(false));
+
+    loadSample.addEventListener('click', ()=>{
+      const sample = [
+        {name:'Camiseta clásica',desc:'Camiseta de algodón, talle único',price:1200,image:'https://picsum.photos/seed/camiseta/800/600'},
+        {name:'Taza personalizada',desc:'Taza cerámica 350ml',price:650,image:'https://picsum.photos/seed/taza/800/600'},
+        {name:'Libreta',desc:'80 páginas, tapa dura',price:480,image:'https://picsum.photos/seed/libreta/800/600'}
+      ];
+      saveProducts(sample); renderProducts();
+    });
+
+    renderAdminState(); renderProducts(); renderCart();
+  </script>
+</body>
+</html>
